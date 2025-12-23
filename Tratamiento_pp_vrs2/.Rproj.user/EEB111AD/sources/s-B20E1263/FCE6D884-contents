@@ -1,0 +1,130 @@
+#
+rm(list=ls())
+#
+# librerias
+#
+library(rio)
+library(glue)
+library(tidyverse)
+#
+# funcion
+#
+source("rutinas/funciones/tot_pob.R")
+#
+# lectura de los datos de proyecciones
+#
+base <- read_rds("productos/td_pp_jun21-dic23_vrs2.rds")
+#base <- read_rds("productos/td_pp_ago-dic23.rds")
+#
+# nombres con los meses y años 
+#
+nombres <- colnames(base[16])
+#
+meses <- c("01", "02", "03", "04", "05",  "06", "07", "08", "09", "10", "11", "12")
+anios <- str_pad(as.character(2021:2022), 4, "left", "0")
+
+comb <- expand.grid(anios=anios, meses=meses)
+comb_v <- paste0(comb$anios, comb$meses)
+comb_v <- comb_v[order(as.numeric(comb_v))]
+comb_v <- comb_v[13]
+#
+# proyecciones poblacionales mensuales
+#
+for (i in 1:length(nombres)) {
+  
+  loli <- tot_pob(bp = base,
+                  dominio = "dom12",
+                  si.area = T,
+                  si.sexo = T,
+                  # gedad = c(0, 14, 15, 100),
+                  gedad = c(0, 14,15, 24,25, 34,35, 64,65, 100),
+                  anio = nombres[i]) %>% 
+    rename(dominio=dom12, p02=sexo) 
+  # colnames(loli)[5]<- comb_v[i]
+  
+  if(i == 1){
+    proyeccion <- loli[1:5]
+  }
+  else{
+    loli <- loli[5]
+    proyeccion <- cbind(proyeccion,loli)
+    
+  }
+}
+# proyecciones por área
+base1 <- proyeccion %>% group_by(dominio, p02) %>% summarise(ene21= sum(feb_22)) 
+
+
+# 2 GRUPOS DE EDAD
+pp <-proyeccion  %>% spread(p02, feb_22)
+names(pp) <- c("dominio", "area","gedad", "X1",  "X2")
+menor_15 <- pp %>% filter(gedad==1) %>%  select(-gedad)
+mayor_15 <- pp %>% filter(gedad==2) %>%  select(-gedad)
+
+# 5 grupos de edad
+pp <-proyeccion  %>% spread(gedad, feb_22)
+names(pp) <- c("dominio", "area","p02", "X1",  "X2", "X3", "X4", "X5")
+hombres <- pp %>% filter(p02==1) %>%  select(-p02)
+colnames(hombres) <- c("dominio", "area","menor_15_h","h_15_24", "h_25_34", "h_35_64", "mayor_65_h")
+mujeres <- pp %>% filter(p02==2)%>%  select(-p02)
+colnames(mujeres) <- c("dominio", "area","menor_15_m","m_15_24", "m_25_34", "m_35_64", "mayor_65_m")
+
+yk <- left_join(hombres, mujeres, by=c("dominio", "area"))
+yk <- yk %>%  select(dominio, area,menor_15_h, menor_15_m, h_15_24,m_15_24 ,h_25_34, m_25_34, h_35_64, m_35_64, mayor_65_h,mayor_65_m )
+
+
+names(yk)
+
+n <- c(1,2,3,4,5,6,7,8,9,10,11,12,13)
+pp21_23 <- cbind(yk,n)
+
+#################################################
+
+pp21_23 <- pp21_23 %>%  
+  select(dominio=n, area,menor_15_h, menor_15_m, 
+         h_15_24,m_15_24 ,h_25_34, m_25_34, h_35_64, 
+         m_35_64, mayor_65_h,mayor_65_m)
+
+yk <- pp21_23 %>%
+  mutate(dominio =str_pad(dominio,2,"left",pad ="0"),
+         area = ifelse(dominio =="01"| dominio =="02"| dominio =="03" |
+                         dominio =="04"| dominio =="05"| dominio =="06"|
+                         dominio =="07"| dominio =="08","1",
+                       ifelse(dominio =="09"| dominio =="10"| dominio =="11","2","1")))%>%
+  mutate(area = ifelse(dominio =="13","2",area))%>%
+  group_by(area) %>%
+  summarise(menor_15_h = sum(menor_15_h),
+            menor_15_m = sum(menor_15_m),
+            h_15_24 = sum(h_15_24),
+            m_15_24 = sum(m_15_24),
+            h_25_34 = sum(h_25_34),
+            m_25_34 = sum(m_25_34),
+            h_35_64 = sum(h_35_64),
+            m_35_64 = sum(m_35_64),
+            mayor_65_h = sum(mayor_65_h),
+            mayor_65_m = sum(mayor_65_m)) %>%
+  gather(conjunto, ykn, -area) %>%
+  mutate(gedad=ifelse(substr(conjunto, 1, 5)=="menor", 1,
+                      ifelse(substr(conjunto, 1, 5)=="h_15_", 2,
+                             ifelse(substr(conjunto, 1, 5)=="m_15_", 2,
+                                    ifelse(substr(conjunto, 1, 5)=="h_25_", 3,
+                                           ifelse(substr(conjunto, 1, 5)=="m_25_", 3,
+                                                  ifelse(substr(conjunto, 1, 5)=="h_35_", 4,
+                                                         ifelse(substr(conjunto, 1, 5)=="m_35_", 4,5))))))),
+         p02=ifelse(substr(conjunto, 10, 10)=="h", 1,
+                    ifelse(substr(conjunto, 10, 10)=="m", 2,
+                           ifelse(substr(conjunto, 1, 1)=="h", 1,
+                                  2))),
+         dominio ="00") %>% 
+  select(dominio, area, p02, gedad,ykn)%>% 
+  ungroup()
+
+  
+names(pp21_23)
+
+sum(yk$ykn)
+###########
+
+export(pp21_23, "D:/Fexp_ENEMDU_UPM_Marzo_2022/proyecciones/202203/PROY_MAR2022.xlsx")
+saveRDS(yk, paste0("D:/Fexp_ENEMDU_UPM_Marzo_2022/proyecciones/202203/yk.rds"))
+

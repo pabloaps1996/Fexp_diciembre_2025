@@ -1,0 +1,7 @@
+{
+    "installOptions": {
+        "installFromRepository": true,
+        "libraryPath": "C:/Users/gpena/Documents/R/win-library/4.0",
+        "installDependencies": true
+    }
+}
